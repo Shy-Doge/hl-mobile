@@ -87,7 +87,12 @@
     <section class="card" id="lastLogCard" hidden>
       <h2>Último log do jogo</h2>
       <p id="lastLogInfo" class="muted small"></p>
-      <textarea id="lastLog" readonly rows="8"></textarea>
+      <p class="small">Resumo (tira screenshot disto):</p>
+      <pre id="lastLogSummary"></pre>
+      <details>
+        <summary class="small">Log completo</summary>
+        <textarea id="lastLog" readonly rows="8"></textarea>
+      </details>
       <button class="btn" id="copyLogBtn">📋 Copiar log</button>
     </section>
 

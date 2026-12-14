@@ -79,7 +79,7 @@ function fixPermissions(FS, game, log) {
     FS.unlink(probe);
     log(`Pasta de saves OK: ${MOUNT}/${game}/save`);
   } catch (e) {
-    const msg = `Não consigo gravar em ${game}/save (${e?.code || e?.errno || e?.message || e}).`;
+    const msg = `Não consigo gravar em ${game}/save (${errName(e)}).`;
     log('ERRO: ' + msg);
     throw new Error(msg + ' Experimenta "Apagar dados" e voltar a instalar o jogo.');
   }
@@ -106,6 +106,12 @@ function listDir(FS, path) {
   }
 }
 
+const ERRNO = { 2: 'EACCES (sem permissão)', 20: 'EEXIST', 31: 'EISDIR', 44: 'ENOENT (não existe)', 54: 'ENOTDIR (não é pasta)', 63: 'EPERM (operação não permitida)', 48: 'ENOMEM?', 51: 'ENOSPC (sem espaço)' };
+function errName(e) {
+  if (e?.errno !== undefined) return `${e.errno} ${ERRNO[e.errno] || ''}`.trim();
+  return String(e?.message || e);
+}
+
 /** Logs what matters for "can't write" problems: folders, modes, game config, a write test. */
 export function diagnose(xash, game, log) {
   const FS = xash?.em?.FS;
@@ -127,7 +133,7 @@ export function diagnose(xash, game, log) {
       FS.unlink(probe);
       log(`[DIAG] escrita em ${g}/save: OK`);
     } catch (e) {
-      log(`[DIAG] escrita em ${g}/save FALHOU: ${e?.code || e?.errno || e?.message || e}`);
+      log(`[DIAG] escrita em ${g}/save FALHOU: ${errName(e)}`);
     }
   }
 }

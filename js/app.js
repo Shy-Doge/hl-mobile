@@ -3,7 +3,7 @@ import { REMOTE_GAMES, downloadRemoteZip } from './dl.js';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'hlmobile.settings';
-const APP_VERSION = 5; // bump together with VERSION in sw.js
+const APP_VERSION = 6; // bump together with VERSION in sw.js
 
 const ui = {
   dataStatus: $('dataStatus'),
@@ -306,13 +306,14 @@ ui.playBtn.addEventListener('click', async () => {
       log('[POPUP] ' + String(msg).replace(/\n+/g, ' | '));
       try { diagnose(xash, ui.gameSel.value || 'valve', log); } catch (e) { log('diagnose: ' + e); }
       saveLog();
-      nativeAlert(msg);
+      // Put the relevant lines in the popup itself, so a screenshot is enough.
+      nativeAlert(`${msg}\n\n— Diagnóstico HL Mobile v${APP_VERSION} —\n${summarize(logBuf).join('\n')}`);
       // engine command output can only be asked for once the engine is not mid-frame
       setTimeout(() => { try { xash?.Cmd_ExecuteString('fs_path'); } catch { /* engine gone */ } saveLog(); }, 0);
       setTimeout(saveLog, 3000);
     };
 
-    xash = await startGame({
+    xash = window.hlMobile = await startGame({
       canvas: ui.canvas,
       game: ui.gameSel.value || 'valve',
       width,
@@ -353,6 +354,19 @@ if ('serviceWorker' in navigator && isSecureContext) {
   navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW:', e));
 }
 
+// Lines that explain save/write problems, newest last, kept short for a screenshot.
+const RELEVANT = /POPUP|escrita em|Permiss|FS_SysOpen|SaveGameState|can't open|couldn't|denied|errno|ENO[A-Z]+|EACCES|EPERM|rename|\bwrite\b| gamedir$|Argumentos|ignorePermissions|\[error\]/i;
+const NOISE = /Could not load (model|sound)|FS_LoadSound|Localize_AddToDict|overviews\/|physics API|save data file|\(\d+ files\)/;
+function summarize(lines, max = 14) {
+  const out = [];
+  for (const l of lines) {
+    if (!RELEVANT.test(l) || NOISE.test(l)) continue;
+    const short = l.replace(/^\[\d\d:\d\d:\d\d\] /, '').replace(/\[DIAG\] /, '');
+    if (out[out.length - 1] !== short) out.push(short.length > 160 ? short.slice(0, 157) + '…' : short);
+  }
+  return out.slice(-max);
+}
+
 // ---------- last log ----------
 function showLastLog() {
   let data;
@@ -363,6 +377,7 @@ function showLastLog() {
   const popups = data.lines.filter((l) => l.startsWith('[POPUP]')).length;
   $('lastLogInfo').textContent = `Sessão de ${when} (versão ${data.version}) · ${data.lines.length} linhas` +
     (popups ? ` · ⚠️ ${popups} aviso(s) do motor` : '');
+  $('lastLogSummary').textContent = summarize(data.lines, 20).join('\n') || '(sem erros relevantes)';
   $('lastLog').value = data.lines.join('\n');
   $('lastLog').scrollTop = $('lastLog').scrollHeight;
 }
