@@ -29,12 +29,56 @@ function syncfs(FS, populate) {
 }
 
 /**
+ * Makes every game file writable, so saves never fail with "permission denied".
+ * Files can come back from IndexedDB with read-only modes (older imports, archives
+ * that carried their own permissions, other tools writing the same database), and
+ * the engine needs to overwrite saves, autosaves (rotated by rename) and the .HL1–.HL3
+ * level-transition files. In a browser sandbox Unix permissions protect nothing.
+ */
+function fixPermissions(FS, game, log) {
+  FS.ignorePermissions = true;
+
+  let fixed = 0;
+  const walk = (dir) => {
+    for (const name of FS.readdir(dir)) {
+      if (name === '.' || name === '..') continue;
+      const path = `${dir}/${name}`;
+      const { mode } = FS.lstat(path);
+      if (FS.isDir(mode)) {
+        if ((mode & 0o777) !== 0o777) { FS.chmod(path, 0o777); fixed++; }
+        walk(path);
+      } else if (FS.isFile(mode) && (mode & 0o666) !== 0o666) {
+        FS.chmod(path, 0o666);
+        fixed++;
+      }
+    }
+  };
+  walk(MOUNT);
+
+  // The save folder must be a real directory (a file or a differently-cased "SAVE"
+  // left over from an archive would break saving).
+  for (const g of new Set(['valve', game])) {
+    const base = `${MOUNT}/${g}`;
+    if (!FS.analyzePath(base).exists) continue;
+    const save = `${base}/save`;
+    const node = FS.analyzePath(save);
+    if (node.exists && !FS.isDir(FS.lstat(save).mode)) {
+      FS.rename(save, `${save}.broken-${Date.now()}`);
+      log(`Aviso: "${g}/save" não era uma pasta; foi renomeado.`);
+    }
+    if (!FS.analyzePath(save).exists) FS.mkdir(save, 0o777);
+  }
+  if (fixed) log(`Permissões corrigidas em ${fixed} ficheiro(s)/pasta(s).`);
+}
+
+/**
  * @param {object} o
  * @param {HTMLCanvasElement} o.canvas
  * @param {string} o.game       game folder, e.g. "valve"
  * @param {number} o.width
  * @param {number} o.height
  * @param {'gles3compat'|'soft'} o.renderer
+ * @param {boolean} o.touch     show the engine's on-screen touch controls
  * @param {string[]} o.extraArgs
  * @param {(line:string)=>void} o.log
  * @param {(text:string)=>void} o.status
@@ -44,7 +88,7 @@ export async function startGame(o) {
     '-windowed',
     '-width', String(o.width),
     '-height', String(o.height),
-    '+touch_enable', '1',
+    '+touch_enable', o.touch ? '1' : '0',
     ...(o.game && o.game !== 'valve' ? ['-game', o.game] : []),
     ...o.extraArgs,
   ];
@@ -70,6 +114,7 @@ export async function startGame(o) {
   FS.mkdir(MOUNT);
   FS.mount(FS.filesystems.IDBFS, { autoPersist: true }, MOUNT);
   await syncfs(FS, true);
+  fixPermissions(FS, o.game || 'valve', o.log);
 
   // Engine add-ons (menu graphics, touch button icons). Only written once so it is not
   // re-saved to IndexedDB on every launch.

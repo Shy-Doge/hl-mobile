@@ -224,6 +224,13 @@ async function waitForLandscape() {
   });
 }
 
+// Phones/tablets: the main input is a finger (coarse pointer, no hover). A PC with a
+// touchscreen still has a mouse as main input, so it gets no virtual controls.
+function isTouchDevice() {
+  return matchMedia('(pointer: coarse) and (hover: none)').matches ||
+    (navigator.maxTouchPoints > 0 && !matchMedia('(any-pointer: fine)').matches);
+}
+
 ui.playBtn.addEventListener('click', async () => {
   saveSettings();
   ui.playBtn.disabled = true;
@@ -258,6 +265,7 @@ ui.playBtn.addEventListener('click', async () => {
       width,
       height,
       renderer: ui.rendererSel.value,
+      touch: isTouchDevice(),
       extraArgs: ui.argsInput.value.split(/\s+/).filter(Boolean),
       log,
       status: setLoading,
