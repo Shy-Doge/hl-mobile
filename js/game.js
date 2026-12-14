@@ -36,7 +36,9 @@ function syncfs(FS, populate) {
  * level-transition files. In a browser sandbox Unix permissions protect nothing.
  */
 function fixPermissions(FS, game, log) {
-  FS.ignorePermissions = true;
+  // Emscripten turns permission checks back on when main() starts (initRuntime sets
+  // FS.ignorePermissions = false), so pin it to true.
+  Object.defineProperty(FS, 'ignorePermissions', { get: () => true, set: () => {}, configurable: true });
 
   let fixed = 0;
   const walk = (dir) => {
@@ -83,6 +85,53 @@ function fixPermissions(FS, game, log) {
   }
 }
 
+function readText(FS, path, max = 600) {
+  try {
+    return new TextDecoder().decode(FS.readFile(path)).slice(0, max).replace(/\s+/g, ' ').trim();
+  } catch {
+    return null;
+  }
+}
+
+function listDir(FS, path) {
+  try {
+    return FS.readdir(path)
+      .filter((n) => n !== '.' && n !== '..')
+      .map((n) => {
+        const st = FS.lstat(`${path}/${n}`);
+        return `${n}${FS.isDir(st.mode) ? '/' : ''}(${(st.mode & 0o777).toString(8)}${FS.isDir(st.mode) ? '' : ',' + st.size})`;
+      });
+  } catch (e) {
+    return [`<erro: ${e?.code || e?.message || e}>`];
+  }
+}
+
+/** Logs what matters for "can't write" problems: folders, modes, game config, a write test. */
+export function diagnose(xash, game, log) {
+  const FS = xash?.em?.FS;
+  if (!FS) return log('[DIAG] motor ainda não iniciado');
+  log(`[DIAG] cwd=${FS.cwd()} ignorePermissions=${FS.ignorePermissions}`);
+  log(`[DIAG] ${MOUNT}: ${listDir(FS, MOUNT).join(' ')}`);
+  for (const g of new Set(['valve', game])) {
+    const base = `${MOUNT}/${g}`;
+    const top = listDir(FS, base);
+    log(`[DIAG] ${g}/ (${top.length}): ${top.slice(0, 80).join(' ')}`);
+    log(`[DIAG] ${g}/save: ${listDir(FS, base + '/save').slice(0, 40).join(' ')}`);
+    for (const f of ['liblist.gam', 'gameinfo.txt']) {
+      const t = readText(FS, `${base}/${f}`);
+      if (t !== null) log(`[DIAG] ${g}/${f}: ${t}`);
+    }
+    const probe = `${base}/save/.diag_write`;
+    try {
+      FS.writeFile(probe, 'ok');
+      FS.unlink(probe);
+      log(`[DIAG] escrita em ${g}/save: OK`);
+    } catch (e) {
+      log(`[DIAG] escrita em ${g}/save FALHOU: ${e?.code || e?.errno || e?.message || e}`);
+    }
+  }
+}
+
 /**
  * @param {object} o
  * @param {HTMLCanvasElement} o.canvas
@@ -101,6 +150,9 @@ export async function startGame(o) {
     '-width', String(o.width),
     '-height', String(o.height),
     '+touch_enable', o.touch ? '1' : '0',
+    // developer mode makes the engine write its console to the browser console, which
+    // is captured into the log; notify lines stay off the screen (con_notifytime 0).
+    '-dev', '1', '+con_notifytime', '0',
     ...(o.game && o.game !== 'valve' ? ['-game', o.game] : []),
     ...o.extraArgs,
   ];
@@ -127,6 +179,8 @@ export async function startGame(o) {
   FS.mount(FS.filesystems.IDBFS, { autoPersist: true }, MOUNT);
   await syncfs(FS, true);
   fixPermissions(FS, o.game || 'valve', o.log);
+  o.log(`Argumentos: ${args.join(' ')}`);
+  diagnose(xash, o.game || 'valve', o.log);
 
   // Engine add-ons (menu graphics, touch button icons). Only written once so it is not
   // re-saved to IndexedDB on every launch.

@@ -3,7 +3,7 @@ import { REMOTE_GAMES, downloadRemoteZip } from './dl.js';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'hlmobile.settings';
-const APP_VERSION = 4; // bump together with VERSION in sw.js
+const APP_VERSION = 5; // bump together with VERSION in sw.js
 
 const ui = {
   dataStatus: $('dataStatus'),
@@ -184,8 +184,42 @@ ui.wipeBtn.addEventListener('click', async () => {
 });
 
 // ---------- play ----------
+// Engine log, kept in localStorage so it survives a crash or a reload: after a problem
+// the launcher shows it and it can be copied.
+const LASTLOG_KEY = 'hlmobile.lastlog';
+const logBuf = [];
+let logTimer = 0;
+function saveLog() {
+  clearTimeout(logTimer);
+  logTimer = 0;
+  try {
+    localStorage.setItem(LASTLOG_KEY, JSON.stringify({ at: Date.now(), version: APP_VERSION, lines: logBuf }));
+  } catch { /* storage full: keep going */ }
+}
+
+// The engine writes straight to console.log (emscripten_console_log), not to the
+// Module.print callback, so the console itself is captured while playing.
+const consoleLog = console.log.bind(console);
+function captureConsole() {
+  for (const k of ['log', 'warn', 'error']) {
+    const orig = console[k].bind(console);
+    console[k] = (...a) => {
+      orig(...a);
+      pushLine((k === 'log' ? '' : `[${k}] `) + a.map((x) => (x instanceof Error ? x.stack || x.message : String(x))).join(' '));
+    };
+  }
+}
+
 function log(line) {
-  console.log(line);
+  consoleLog(line);
+  pushLine(line);
+}
+
+function pushLine(line) {
+  logBuf.push(String(line));
+  // keep the first 80 lines (startup diagnosis) and the most recent ones
+  if (logBuf.length > 3000) logBuf.splice(80, logBuf.length - 2500);
+  if (!logTimer) logTimer = setTimeout(saveLog, 1500);
   if (ui.log.hidden) return;
   ui.log.textContent += line + '\n';
   if (ui.log.textContent.length > 20000) ui.log.textContent = ui.log.textContent.slice(-15000);
@@ -259,8 +293,26 @@ ui.playBtn.addEventListener('click', async () => {
   });
 
   try {
-    const { startGame } = await import('./game.js');
-    await startGame({
+    const { startGame, diagnose } = await import('./game.js');
+    logBuf.length = 0;
+    captureConsole();
+    log(`HL Mobile versão ${APP_VERSION} · ${navigator.userAgent}`);
+
+    // The engine reports problems with alert() ("Xash Warning"/"Xash Error"). Record the
+    // message plus a filesystem diagnosis in the log before the popup blocks the page.
+    const nativeAlert = window.alert.bind(window);
+    let xash;
+    window.alert = (msg) => {
+      log('[POPUP] ' + String(msg).replace(/\n+/g, ' | '));
+      try { diagnose(xash, ui.gameSel.value || 'valve', log); } catch (e) { log('diagnose: ' + e); }
+      saveLog();
+      nativeAlert(msg);
+      // engine command output can only be asked for once the engine is not mid-frame
+      setTimeout(() => { try { xash?.Cmd_ExecuteString('fs_path'); } catch { /* engine gone */ } saveLog(); }, 0);
+      setTimeout(saveLog, 3000);
+    };
+
+    xash = await startGame({
       canvas: ui.canvas,
       game: ui.gameSel.value || 'valve',
       width,
@@ -271,6 +323,8 @@ ui.playBtn.addEventListener('click', async () => {
       log,
       status: setLoading,
     });
+    // search paths (shows which folder the engine writes to); logged a moment after start
+    setTimeout(() => { try { xash.Cmd_ExecuteString('fs_path'); } catch { /* ignore */ } }, 8000);
     ui.canvas.focus();
   } catch (e) {
     console.error(e);
@@ -299,6 +353,32 @@ if ('serviceWorker' in navigator && isSecureContext) {
   navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW:', e));
 }
 
+// ---------- last log ----------
+function showLastLog() {
+  let data;
+  try { data = JSON.parse(localStorage.getItem(LASTLOG_KEY) || 'null'); } catch { data = null; }
+  if (!data?.lines?.length) return;
+  $('lastLogCard').hidden = false;
+  const when = new Date(data.at).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' });
+  const popups = data.lines.filter((l) => l.startsWith('[POPUP]')).length;
+  $('lastLogInfo').textContent = `Sessão de ${when} (versão ${data.version}) · ${data.lines.length} linhas` +
+    (popups ? ` · ⚠️ ${popups} aviso(s) do motor` : '');
+  $('lastLog').value = data.lines.join('\n');
+  $('lastLog').scrollTop = $('lastLog').scrollHeight;
+}
+$('copyLogBtn').addEventListener('click', async () => {
+  const text = $('lastLog').value;
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    $('lastLog').select();
+    document.execCommand('copy');
+  }
+  $('copyLogBtn').textContent = '✅ Copiado';
+  setTimeout(() => { $('copyLogBtn').textContent = '📋 Copiar log'; }, 2000);
+});
+addEventListener('pagehide', () => { if (logBuf.length) saveLog(); });
+
 // Shows when the site was last deployed: GitHub Pages (and serve.py) send the files'
 // Last-Modified date. HEAD requests skip the service worker, so this is always live.
 async function showVersion() {
@@ -316,4 +396,5 @@ async function showVersion() {
 }
 
 showVersion();
+showLastLog();
 refresh();

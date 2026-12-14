@@ -1,5 +1,5 @@
 // Offline cache for the app and engine (game data lives in IndexedDB, not here).
-const VERSION = 'hlmobile-v4';
+const VERSION = 'hlmobile-v5';
 const ASSETS = [
   './',
   'index.html',
