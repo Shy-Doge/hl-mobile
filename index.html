@@ -23,6 +23,12 @@
     <section class="card" id="dataCard">
       <h2>Dados do jogo</h2>
       <p id="dataStatus" class="muted">A verificar…</p>
+      <div class="row">
+        <label for="remoteSel">Descarregar</label>
+        <select id="remoteSel"></select>
+      </div>
+      <button class="btn" id="remoteBtn">⬇ Descarregar e instalar da internet</button>
+      <p class="muted small">Ou, se tiveres o jogo no PC:</p>
       <label class="btn" id="importBtn">
         Importar ZIP da pasta <code>valve</code>
         <input type="file" id="zipInput" accept=".zip,application/zip" hidden>
@@ -39,6 +45,7 @@
           <li>Comprime a pasta <code>valve</code> num ZIP (podes incluir <code>gearbox</code>/<code>bshift</code> ao lado — experimental).</li>
           <li>Passa o ZIP para o telemóvel e importa-o aqui. Só é preciso uma vez: fica guardado no browser.</li>
         </ol>
+        <p class="muted">*O botão <em>Descarregar e instalar</em> vai buscar os ficheiros ao projeto <a href="https://github.com/Pixelsuft/hl">em-xash (Pixelsuft/hl)</a>. Precisas de uma ligação à internet e de espaço livre (~1 GB: o ZIP descarrega-se para a memória e depois instala-se no browser).</p>
       </details>
     </section>
 
