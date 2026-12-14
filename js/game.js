@@ -69,6 +69,18 @@ function fixPermissions(FS, game, log) {
     if (!FS.analyzePath(save).exists) FS.mkdir(save, 0o777);
   }
   if (fixed) log(`Permissões corrigidas em ${fixed} ficheiro(s)/pasta(s).`);
+
+  // Write test where the engine puts saves and level-transition (.HL1) files.
+  const probe = `${MOUNT}/${game}/save/.write_test`;
+  try {
+    FS.writeFile(probe, 'ok');
+    FS.unlink(probe);
+    log(`Pasta de saves OK: ${MOUNT}/${game}/save`);
+  } catch (e) {
+    const msg = `Não consigo gravar em ${game}/save (${e?.code || e?.errno || e?.message || e}).`;
+    log('ERRO: ' + msg);
+    throw new Error(msg + ' Experimenta "Apagar dados" e voltar a instalar o jogo.');
+  }
 }
 
 /**

@@ -3,6 +3,7 @@ import { REMOTE_GAMES, downloadRemoteZip } from './dl.js';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'hlmobile.settings';
+const APP_VERSION = 4; // bump together with VERSION in sw.js
 
 const ui = {
   dataStatus: $('dataStatus'),
@@ -298,4 +299,21 @@ if ('serviceWorker' in navigator && isSecureContext) {
   navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW:', e));
 }
 
+// Shows when the site was last deployed: GitHub Pages (and serve.py) send the files'
+// Last-Modified date. HEAD requests skip the service worker, so this is always live.
+async function showVersion() {
+  const el = $('version');
+  try {
+    const r = await fetch('js/app.js', { method: 'HEAD', cache: 'no-store' });
+    const lm = r.headers.get('Last-Modified');
+    const when = lm
+      ? new Date(lm).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' })
+      : 'data desconhecida';
+    el.textContent = `Versão ${APP_VERSION} · atualizado em ${when}`;
+  } catch {
+    el.textContent = `Versão ${APP_VERSION} · offline`;
+  }
+}
+
+showVersion();
 refresh();
