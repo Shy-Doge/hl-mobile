@@ -1,0 +1,6 @@
+# Never commit game data
+*.zip
+/valve/
+/gearbox/
+/bshift/
+__pycache__/

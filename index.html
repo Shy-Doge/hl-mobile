@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#14110d">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>HL Mobile</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main id="launcher">
+    <header>
+      <h1>HL Mobile</h1>
+      <p class="sub">Xash3D FWGS em WebAssembly, com controlos táteis</p>
+    </header>
+
+    <section class="card" id="dataCard">
+      <h2>Dados do jogo</h2>
+      <p id="dataStatus" class="muted">A verificar…</p>
+      <label class="btn" id="importBtn">
+        Importar ZIP da pasta <code>valve</code>
+        <input type="file" id="zipInput" accept=".zip,application/zip" hidden>
+      </label>
+      <div id="importProgress" hidden>
+        <progress id="importBar" max="1" value="0"></progress>
+        <p id="importText" class="muted small"></p>
+      </div>
+      <details class="help">
+        <summary>Como preparar o ZIP</summary>
+        <ol>
+          <li>No PC, instala o Half-Life pelo Steam.</li>
+          <li>Abre <code>Steam/steamapps/common/Half-Life/</code>.</li>
+          <li>Comprime a pasta <code>valve</code> num ZIP (podes incluir <code>gearbox</code>/<code>bshift</code> ao lado — experimental).</li>
+          <li>Passa o ZIP para o telemóvel e importa-o aqui. Só é preciso uma vez: fica guardado no browser.</li>
+        </ol>
+      </details>
+    </section>
+
+    <section class="card" id="playCard">
+      <h2>Jogar</h2>
+      <div class="row">
+        <label for="gameSel">Jogo</label>
+        <select id="gameSel"></select>
+      </div>
+      <div class="row">
+        <label for="qualitySel">Resolução</label>
+        <select id="qualitySel">
+          <option value="0.5">Baixa (mais rápido)</option>
+          <option value="0.75">Média</option>
+          <option value="1" selected>Normal</option>
+          <option value="1.5">Alta</option>
+          <option value="2">Máxima</option>
+        </select>
+      </div>
+      <div class="row">
+        <label for="rendererSel">Renderer</label>
+        <select id="rendererSel">
+          <option value="gles3compat" selected>WebGL2 (recomendado)</option>
+          <option value="soft">Software (compatibilidade)</option>
+        </select>
+      </div>
+      <div class="row">
+        <label for="argsInput">Argumentos</label>
+        <input id="argsInput" type="text" placeholder="ex: +map c1a0" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </div>
+      <div class="row check">
+        <label><input type="checkbox" id="logChk"> Mostrar consola de debug</label>
+      </div>
+      <button class="btn primary" id="playBtn" disabled>▶ Jogar</button>
+      <p class="muted small">Joga na horizontal. Os controlos táteis são do próprio motor: podes editá-los em <em>Opções → Touch</em> no menu do jogo. Comando Bluetooth também funciona.</p>
+    </section>
+
+    <section class="card">
+      <h2>Armazenamento</h2>
+      <p id="storageInfo" class="muted small"></p>
+      <button class="btn danger" id="wipeBtn">Apagar dados do jogo e saves</button>
+    </section>
+  </main>
+
+  <div id="stage" hidden>
+    <canvas id="canvas" tabindex="-1"></canvas>
+    <div id="loading"><div class="spinner"></div><p id="loadingText"></p></div>
+    <div id="rotate">↻ Roda o telemóvel para a horizontal</div>
+  </div>
+  <pre id="log" hidden></pre>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
