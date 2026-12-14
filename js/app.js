@@ -1,10 +1,13 @@
 import { importZip, installedGames, wipe } from './store.js';
+import { REMOTE_GAMES, downloadRemoteZip } from './dl.js';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'hlmobile.settings';
 
 const ui = {
   dataStatus: $('dataStatus'),
+  remoteSel: $('remoteSel'),
+  remoteBtn: $('remoteBtn'),
   zipInput: $('zipInput'),
   importBtn: $('importBtn'),
   importProgress: $('importProgress'),
@@ -96,15 +99,23 @@ async function refresh() {
 }
 
 // ---------- import ----------
+let busy = false;
+function setBusy(on) {
+  busy = on;
+  ui.importBtn.classList.toggle('disabled', on);
+  ui.remoteBtn.classList.toggle('disabled', on);
+  ui.remoteSel.disabled = on;
+  ui.playBtn.disabled = on || ui.playBtn.disabled;
+  ui.importProgress.hidden = !on;
+}
+
 ui.zipInput.addEventListener('change', async () => {
   const file = ui.zipInput.files[0];
   ui.zipInput.value = '';
-  if (!file) return;
+  if (!file || busy) return;
 
   navigator.storage?.persist?.().catch(() => {});
-  ui.importProgress.hidden = false;
-  ui.importBtn.classList.add('disabled');
-  ui.playBtn.disabled = true;
+  setBusy(true);
   ui.importBar.value = 0;
   ui.importText.textContent = 'A ler o ZIP…';
   const t0 = performance.now();
@@ -120,12 +131,48 @@ ui.zipInput.addEventListener('change', async () => {
     console.error(e);
     ui.importText.textContent = '❌ ' + (e.message || e);
   } finally {
-    ui.importBtn.classList.remove('disabled');
+    setBusy(false);
+    refresh();
+  }
+});
+
+// ---------- download from Pixelsuft/hl ----------
+for (const g of REMOTE_GAMES) ui.remoteSel.add(new Option(`${g.label} (${mb(g.bytes)})`, g.id));
+
+ui.remoteBtn.addEventListener('click', async () => {
+  const game = REMOTE_GAMES.find((g) => g.id === ui.remoteSel.value);
+  if (!game || busy) return;
+  if (!confirm(`Descarregar ${game.label} (${mb(game.bytes)}) da internet?\n` +
+    'Só é preciso uma vez: os ficheiros ficam guardados no browser.')) return;
+
+  navigator.storage?.persist?.().catch(() => {});
+  setBusy(true);
+  ui.importBar.value = 0;
+  const t0 = performance.now();
+
+  try {
+    const zip = await downloadRemoteZip(game, (done, total, name) => {
+      ui.importBar.value = total ? done / total : 0;
+      ui.importText.textContent = `⬇ ${mb(done)} / ${mb(total)} · ${name}`;
+    });
+    ui.importBar.value = 0;
+    const res = await importZip(zip, (done, total, name) => {
+      ui.importBar.value = total ? done / total : 0;
+      ui.importText.textContent = `📦 ${mb(done)} / ${mb(total)} · ${name}`;
+    });
+    const s = ((performance.now() - t0) / 1000).toFixed(0);
+    ui.importText.textContent = `Concluído: ${res.files} ficheiros (${mb(res.bytes)}) em ${s}s.`;
+  } catch (e) {
+    console.error(e);
+    ui.importText.textContent = '❌ ' + (e.message || e);
+  } finally {
+    setBusy(false);
     refresh();
   }
 });
 
 ui.wipeBtn.addEventListener('click', async () => {
+  if (busy) return;
   if (!confirm('Apagar todos os ficheiros do jogo, saves e configurações guardados neste browser?')) return;
   try {
     await wipe();
