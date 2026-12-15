@@ -3,7 +3,7 @@ import { REMOTE_GAMES, downloadRemoteZip } from './dl.js';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'hlmobile.settings';
-const APP_VERSION = 6; // bump together with VERSION in sw.js
+const APP_VERSION = 7; // bump together with VERSION in sw.js
 
 const ui = {
   dataStatus: $('dataStatus'),

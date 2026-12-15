@@ -101,6 +101,9 @@ export async function importZip(file, onProgress) {
 
   const files = entries.filter((e) => {
     const n = e.name.replace(/\\/g, '/');
+    // Empty files named like a folder the engine writes into (the Pixelsuft/hl ZIPs
+    // contain an empty file "valve/SAVE") would hide the real folder: skip them.
+    if (e.size === 0 && /(^|\/)save$/i.test(n)) return false;
     return !e.dir && n.startsWith(root) && !n.includes('__MACOSX/') && !SKIP_EXT.test(n);
   });
   const totalBytes = files.reduce((s, e) => s + e.size, 0);

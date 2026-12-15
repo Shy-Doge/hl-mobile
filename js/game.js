@@ -63,10 +63,17 @@ function fixPermissions(FS, game, log) {
     const base = `${MOUNT}/${g}`;
     if (!FS.analyzePath(base).exists) continue;
     const save = `${base}/save`;
-    const node = FS.analyzePath(save);
-    if (node.exists && !FS.isDir(FS.lstat(save).mode)) {
-      FS.rename(save, `${save}.broken-${Date.now()}`);
-      log(`Aviso: "${g}/save" não era uma pasta; foi renomeado.`);
+    // The engine's filesystem ignores case, so any entry called "save"/"SAVE"/"Save"
+    // that is not a folder can be picked instead of save/ (the Pixelsuft/hl ZIPs ship
+    // an empty FILE "valve/SAVE"): then every save fails with "Not a directory".
+    for (const name of FS.readdir(base)) {
+      if (name.toLowerCase() !== 'save') continue;
+      const path = `${base}/${name}`;
+      const st = FS.lstat(path);
+      if (FS.isDir(st.mode)) continue;
+      if (st.size === 0) FS.unlink(path);
+      else FS.rename(path, `${path}.broken-${Date.now()}`);
+      log(`Corrigido: "${g}/${name}" era um ficheiro, não uma pasta; foi removido.`);
     }
     if (!FS.analyzePath(save).exists) FS.mkdir(save, 0o777);
   }
