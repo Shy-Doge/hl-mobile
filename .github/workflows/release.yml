@@ -1,0 +1,37 @@
+# Publica um GitHub Release a cada push para main, usando a descrição do
+# último commit como título/notas e um .zip do site como anexo.
+name: Release main
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Empacotar site
+        run: zip -qr "$RUNNER_TEMP/hl-mobile-site.zip" . -x '.git/*' '.github/*'
+
+      - name: Criar/atualizar release com a última descrição
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: site-${{ github.sha }}
+        run: |
+          SUBJECT="$(git log -1 --format=%s)"
+          BODY="$(git log -1 --format=%b)"
+          NOTES="Commit \`${GITHUB_SHA}\` em \`${GITHUB_REF_NAME}\`.
+
+          ${BODY}
+          Site empacotado no anexo (abre index.html servido por HTTP; o bridge
+          de multijogador é `tools/bridge.py` ou `serve.py`)."
+          # rerun do mesmo push: o tag já existe -> editamos em vez de falhar
+          gh release create "$TAG" --title "$SUBJECT" --notes "$NOTES" --latest \
+            "$RUNNER_TEMP/hl-mobile-site.zip" \
+            || gh release edit "$TAG" --title "$SUBJECT" --notes "$NOTES" --latest \
+            --upload-file "$RUNNER_TEMP/hl-mobile-site.zip"

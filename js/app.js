@@ -1,9 +1,10 @@
 import { importZip, installedGames, wipe } from './store.js';
 import { REMOTE_GAMES, downloadRemoteZip } from './dl.js';
+import { relay } from './relay.js';
+import { APP_VERSION } from './version.js';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'hlmobile.settings';
-const APP_VERSION = 10; // bump together with VERSION in sw.js
 
 const ui = {
   dataStatus: $('dataStatus'),
@@ -311,7 +312,7 @@ ui.playBtn.addEventListener('click', async () => {
       try { diagnose(xash, ui.gameSel.value || 'valve', log); } catch (e) { log('diagnose: ' + e); }
       saveLog();
       // Put the relevant lines in the popup itself, so a screenshot is enough.
-      nativeAlert(`${msg}\n\n— Diagnóstico HL Mobile v${APP_VERSION} —\n${summarize(logBuf).join('\n')}`);
+      nativeAlert(`${msg}\n\n— Diagnóstico HL Mobile ${APP_VERSION} —\n${summarize(logBuf).join('\n')}`);
       // engine command output can only be asked for once the engine is not mid-frame
       setTimeout(() => { try { xash?.Cmd_ExecuteString('fs_path'); } catch { /* engine gone */ } saveLog(); }, 0);
       setTimeout(saveLog, 3000);
@@ -336,11 +337,16 @@ ui.playBtn.addEventListener('click', async () => {
     ui.mpFab.hidden = false;
     // O menu "Servidores Internet" do jogo fala A2M por UDP com masters; como o
     // WASM não tem TCP, a bridge faz-se passar por master (127.0.0.1:27010 =
-    // xash, 27011 = GoldSrc) e responde com a lista pública da FWGS. O comando
-    // é repetido a cada arranque, mas o motor deduplica por endereço.
+    // xash, 27011 = GoldSrc) e responde com a lista pública da FWGS.
+    // Regista-se duas vezes o endereço xash: há builds do comando que pedem
+    // sempre 2 argumentos e há builds que aceitam 2 ou 3; o motor deduplica
+    // por endereço, por isso repetir é inofensivo. O 'listmasters' deixa no
+    // registo o resultado final, útil para diagnóstico.
     try {
       xash.Cmd_ExecuteString('addmaster 127.0.0.1:27010');
+      xash.Cmd_ExecuteString('addmaster 127.0.0.1:27010 xash');
       xash.Cmd_ExecuteString('addmaster 127.0.0.1:27011 gs');
+      xash.Cmd_ExecuteString('listmasters');
       log('masters virtuais registados — com a bridge ligada, o menu do jogo mostra a mesma lista.');
     } catch { /* motor a meio do arranque: o menu fica simplesmente vazio */ }
     if (pendingConnect) {
@@ -384,6 +390,11 @@ function execConnect(addr) {
   const xash = window.hlMobile;
   if (!xash || xash.exited) return;
   log(`A ligar a ${addr}…`);
+  // Sem bridge, o motor fala mas ninguém ouve: dizemo-lo à partida em vez de
+  // deixar a ligação "tentar" para sempre em silêncio.
+  if (relay.state !== 'online') {
+    log('AVISO: bridge desligado — corre python3 tools/bridge.py (ou serve.py); sem ele a ligação não chega ao servidor.');
+  }
   try {
     xash.Cmd_ExecuteString(`name "${mpPlayerName()}"`);
     xash.Cmd_ExecuteString(`connect ${addr}`);
