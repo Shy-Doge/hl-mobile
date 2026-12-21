@@ -87,6 +87,16 @@ Tudo usa caminhos relativos, por isso funciona em subpastas do Pages. O download
 do jogo vem do `raw.githubusercontent.com` do Pixelsuft/hl, que envia cabeçalhos CORS,
 portanto também funciona a partir do Pages.
 
+## Versão e releases
+
+- O texto da versão (`HL Mobile versão …` no log e nos popups de diagnóstico)
+  deixa de ser um número: o workflow do Pages escreve `<branch>@<commit>` em
+  `js/version.js` e no `VERSION` do service worker em cada deploy. Localmente
+  (`serve.py`) mostra `dev`.
+- Cada push para `main` publica também um **GitHub Release** (workflow
+  `release.yml`): o título e as notas vêm da descrição do último commit e o
+  anexo `hl-mobile-site.zip` é o site completo, pronto a servir por HTTP.
+
 ## Limitações
 
 - Opposing Force e Blue Shift usam o código de jogo do Half-Life: são experimentais.
@@ -99,5 +109,9 @@ portanto também funciona a partir do Pages.
     bridge (funciona com o bridge ligado; ver `docs/bridge.md`); sem bridge
     fica vazio — usa então o painel deste site, que dispensa bridge para
     mostrar a lista;
-  - os servidores `gs` da lista (Steam) podem recusar clientes sem autenticação Steam;
+  - os servidores `gs` da lista (Steam) podem recusar clientes sem autenticação
+    Steam — para testar junções, escolhe um servidor **Xash** (sem a etiqueta
+    `Steam` no painel); também não uses `-dev 1` nos argumentos: o motor faz
+    *debug print* do socket IPv6 interno a cada frame e a consola enche-se de
+    `NET_QueuePacket: No such file or directory`, que é ruído, não um erro;
   - alojar partida dentro do browser (listen server) ainda não é suportado; o anfitrião deve correr um servidor dedicado (Xash3D normal também serve).

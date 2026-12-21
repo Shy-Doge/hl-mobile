@@ -1,5 +1,7 @@
 // Offline cache for the app and engine (game data lives in IndexedDB, not here).
-const VERSION = 'hlmobile-v10';
+// 'hlmobile-dev' é substituído pelo workflow por 'hlmobile-<branch>-<commit>'
+// em cada deploy — assim o service worker renova-se sempre que o site muda.
+const VERSION = 'hlmobile-dev';
 const ASSETS = [
   './',
   'index.html',
@@ -10,6 +12,7 @@ const ASSETS = [
   'js/game.js',
   'js/store.js',
   'js/zip.js',
+  'js/version.js',
   'js/relay.js',
   'js/a2s.js',
   'js/browser.js',

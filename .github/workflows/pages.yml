@@ -23,6 +23,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Carimbar a versão (branch@commit)
+        run: |
+          BUILD="${GITHUB_REF_NAME}@$(git rev-parse --short=7 HEAD)"
+          sed -i "s/export const APP_VERSION = 'dev';/export const APP_VERSION = '${BUILD}';/" js/version.js
+          sed -i "s/const VERSION = 'hlmobile-dev';/const VERSION = 'hlmobile-${BUILD}';/" sw.js
+          grep -h "APP_VERSION =" js/version.js; grep -h "hlmobile-" sw.js | head -1
+
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3
