@@ -25,11 +25,21 @@ jobs:
         run: |
           SUBJECT="$(git log -1 --format=%s)"
           BODY="$(git log -1 --format=%b)"
-          NOTES="Commit \`${GITHUB_SHA}\` em \`${GITHUB_REF_NAME}\`.
+          # Sem backticks dentro de aspas duplas: o bash executá-los-ia
+          # (foi exatamente o que rebentou no primeiro run: 'tools/bridge.py:
+          # Permission denied'). Usamos um heredoc de delimiter cotado, onde
+          # nada é interpretado, e colamos as variáveis à volta.
+          TEMPLATE=$(cat <<'NOTES_EOF'
+          Commit <SHA> em <REF>.
 
-          ${BODY}
+          <BODY>
           Site empacotado no anexo (abre index.html servido por HTTP; o bridge
-          de multijogador é `tools/bridge.py` ou `serve.py`)."
+          de multijogador é 'tools/bridge.py' ou 'serve.py').
+          NOTES_EOF
+          )
+          NOTES="${TEMPLATE/<SHA>/$GITHUB_SHA}"
+          NOTES="${NOTES/<REF>/$GITHUB_REF_NAME}"
+          NOTES="${NOTES/<BODY>/$BODY}"
           # rerun do mesmo push: o tag já existe -> editamos em vez de falhar
           gh release create "$TAG" --title "$SUBJECT" --notes "$NOTES" --latest \
             "$RUNNER_TEMP/hl-mobile-site.zip" \
