@@ -254,3 +254,23 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
 .mp-row b { overflow-wrap: anywhere; }
 .mp-row.dead { opacity: .5; }
 .mp-row .small { flex: 0 1 auto; text-align: right; }
+
+/* Aviso "sem ponte UDP" dentro do painel — fundo âmbar discreto, o botão
+   herda o estilo .btn mas fica pequeno e à direita. */
+.mp-warn {
+  margin: 8px 0 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #7a5b16;
+  background: #241a06;
+  color: #e8c877;
+  font-size: .85rem;
+  line-height: 1.45;
+}
+.mp-warn code { color: #f2d795; }
+.mp-warn .btn.small {
+  display: block;
+  margin: 8px 0 0 auto;
+  padding: 6px 12px;
+  font-size: .8rem;
+}

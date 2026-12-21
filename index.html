@@ -133,6 +133,16 @@
         <button class="tab" data-tab="man">Manual</button>
       </div>
       <p id="mpStatus" class="muted small"></p>
+      <!-- Aviso modal dentro do painel: o browser não fala UDP, por isso sem
+           bridge a junção nunca vai responder; exigimos confirmação explícita. -->
+      <div id="mpNoBridge" class="mp-warn" hidden>
+        <b>Sem ponte UDP.</b> O browser não consegue enviar pacotes UDP por si
+        só — só páginas com um servidor próprio (ex.: <code>serve.py</code>) ou
+        com o bridge (<code>tools/bridge.py</code>) conseguem jogar online.
+        No GitHub Pages puro a lista serve para ver servidores; a junção não
+        vai responder.
+        <button class="btn small" id="mpNoBridgeGo">Tentar à mesma</button>
+      </div>
       <div id="mpNetView">
         <div class="row">
           <label for="mpRelay">Bridge</label>

@@ -87,6 +87,20 @@ Tudo usa caminhos relativos, por isso funciona em subpastas do Pages. O download
 do jogo vem do `raw.githubusercontent.com` do Pixelsuft/hl, que envia cabeçalhos CORS,
 portanto também funciona a partir do Pages.
 
+## Site puro no GitHub Pages (zero infra)
+
+Sem bridge nem `serve.py` — só o site no Pages, nada a correr em lado
+nenhum — o jogo funciona **a solo** e o painel multijogador mostra a **lista
+de servidores internet em direto** (nomes, mapas, jogadores; vem da lista
+pública da FWGS por HTTPS). O que **não** funciona é entrar em servidores,
+sondar ping e os menus do jogo: o Half-Life fala UDP e os browsers não
+conseguem enviar UDP por si só — não existe forma serverless disto hoje
+(o Cloudflare Workers recebe UDP mas não o sabe enviar). Por isso o motor
+WebAssembly precisa sempre de alguém que faça a ponte UDP↔WebSocket: o
+`serve.py` (página servida localmente) ou o `tools/bridge.py` (página no
+Pages + script na mesma máquina). Sem ponte, o painel avisa antes de tentar
+uma junção que nunca ia responder.
+
 ## Versão e releases
 
 - O texto da versão (`HL Mobile versão …` no log e nos popups de diagnóstico)
