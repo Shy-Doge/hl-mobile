@@ -45,6 +45,15 @@ export function initMultiplayer({ log, getGame, onConnect, getName }) {
     }
   }
   relay.onChange(renderStatus);
+  // Se o bridge aparecer com o painel aberto (utilizador acabou de correr o
+  // serve.py), sonda automaticamente as linhas que ficaram à espera.
+  relay.onChange(() => {
+    if (open && relay.state === 'online' && pendingProbe) {
+      const rows = pendingProbe;
+      pendingProbe = null;
+      probeRows(rows);
+    }
+  });
 
   // ---------- lista pública ----------
   function parseMasterlist(text) {
@@ -64,16 +73,31 @@ export function initMultiplayer({ log, getGame, onConnect, getName }) {
     return { entries, skipped6 };
   }
 
+  // A lista não depende do bridge — só as sondas dependem. Se o gamedir não
+  // tiver lista própria (bshift, op4…), cai na lista geral 'valve' avisando.
   async function fetchList(force) {
-    const gamedir = GAME_DIRS[getGame()] || 'valve';
-    const now = Date.now();
-    if (!force && listCache.key === gamedir && now - listCache.at < LIST_CACHE_MS) return listCache.entries;
-    const res = await fetch(MASTERLIST_URL(gamedir), { cache: 'no-store' });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const { entries, skipped6 } = parseMasterlist(await res.text());
-    listCache = { key: gamedir, at: now, entries };
-    if (skipped6) log(`Lista: ${skipped6} servidor(es) IPv6 ignorados (o bridge só fala IPv4).`);
-    return entries;
+    const want = GAME_DIRS[getGame()] || 'valve';
+    const order = want === 'valve' ? ['valve'] : [want, 'valve'];
+    let lastErr = new Error('lista vazia');
+    for (const gamedir of order) {
+      try {
+        const now = Date.now();
+        if (!force && listCache.key === gamedir && now - listCache.at < LIST_CACHE_MS) {
+          return listCache.entries;
+        }
+        const res = await fetch(MASTERLIST_URL(gamedir), { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const { entries, skipped6 } = parseMasterlist(await res.text());
+        listCache = { key: gamedir, at: now, entries };
+        if (skipped6) log(`Lista: ${skipped6} servidor(es) IPv6 ignorados (o bridge só fala IPv4).`);
+        if (!entries.length) { lastErr = new Error(`a lista ${gamedir} veio vazia`); continue; }
+        if (gamedir !== want) log(`Nota: não há lista pública para "${want}"; a mostrar a lista geral (${gamedir}).`);
+        return entries;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw lastErr;
   }
 
   function rowEl(addr, label) {
@@ -104,39 +128,56 @@ export function initMultiplayer({ log, getGame, onConnect, getName }) {
     sub.textContent = `${info.map} · ${info.players}/${info.max} · ${ms} ms${tags.length ? ' · ' + tags.join(' ') : ''}`;
   }
 
-  async function refreshInternet(force = true) {
-    await relay.ensure(); // sondas precisam do bridge; a lista em si não
-    ui.netList.innerHTML = '';
-    ui.refreshBtn.disabled = true;
-    try {
-      const entries = await fetchList(force);
-      if (!entries.length) {
-        ui.netList.innerHTML = '<p class="muted small">A lista pública está vazia para este jogo.</p>';
-        return;
+  // Sondas em pool. Sem bridge não há UDP: as linhas ficam marcadas e serão
+  // sondadas automaticamente quando o bridge aparecer (ver onChange abaixo).
+  let pendingProbe = null; // rows à espera de bridge: [{el, e}]
+
+  async function probeRows(rows) {
+    const queue = rows.slice();
+    const workers = Array.from({ length: PROBE_PARALLEL }, async () => {
+      while (queue.length) {
+        const { el, e } = queue.shift();
+        try { await probeInto(el, e); } catch (err) { el.lastChild.textContent = 'erro: ' + err.message; }
       }
-      const rows = entries.map((e) => {
-        const el = rowEl(e.addr, e.addr);
-        ui.netList.appendChild(el);
-        return { el, e };
-      });
-      // pool simples: PROBE_PARALLEL sondas em simultâneo
-      const queue = rows.slice();
-      const workers = Array.from({ length: PROBE_PARALLEL }, async () => {
-        while (queue.length) {
-          const { el, e } = queue.shift();
-          try { await probeInto(el, e); } catch (err) { el.lastChild.textContent = 'erro: ' + err.message; }
-        }
-      });
-      await Promise.all(workers);
+    });
+    await Promise.all(workers);
+  }
+
+  async function refreshInternet(force = true) {
+    // A lista é HTTP puro: mostrar logo, sem esperar pelo bridge.
+    ui.netList.innerHTML = '';
+    pendingProbe = null;
+    ui.refreshBtn.disabled = true;
+    let entries;
+    try {
+      entries = await fetchList(force);
     } catch (e) {
-      ui.netList.innerHTML = '';
       const p = document.createElement('p');
       p.className = 'muted small';
       p.textContent = 'Não consegui descarregar a lista pública: ' + e.message;
       ui.netList.appendChild(p);
+      return;
     } finally {
       ui.refreshBtn.disabled = false;
     }
+    if (!entries.length) {
+      ui.netList.innerHTML = '<p class="muted small">A lista pública está vazia para este jogo.</p>';
+      return;
+    }
+    const rows = entries.map((e) => {
+      const el = rowEl(e.addr, e.addr);
+      ui.netList.appendChild(el);
+      return { el, e };
+    });
+    if (relay.state !== 'online') {
+      const ok = await relay.ensure();
+      if (!ok) {
+        pendingProbe = rows;
+        for (const { el } of rows) el.lastChild.textContent = 'ligar bridge para sonda';
+        return;
+      }
+    }
+    probeRows(rows);
   }
 
   // ---------- LAN ----------
