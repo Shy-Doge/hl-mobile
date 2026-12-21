@@ -22,6 +22,7 @@ export function initMultiplayer({ log, getGame, onConnect, getName }) {
     netList: $('mpNetList'), lanList: $('mpLanList'), hist: $('mpHist'),
     relayInput: $('mpRelay'), addrInput: $('mpAddr'),
     refreshBtn: $('mpRefreshBtn'), scanBtn: $('mpLanScanBtn'), connectBtn: $('mpConnectBtn'),
+    noBridge: $('mpNoBridge'), noBridgeGo: $('mpNoBridgeGo'),
     closeBtn: $('mpClose'), fab: $('mpFab'), bridgeInfo: $('mpBridgeInfo'),
   };
   let listCache = { key: '', at: 0, entries: [] };
@@ -230,11 +231,19 @@ export function initMultiplayer({ log, getGame, onConnect, getName }) {
     }
   }
 
-  function connect(addr, label) {
+  function connect(addr, label, force) {
+    // O browser não fala UDP: sem bridge a junção não tem como responder, e o
+    // motor fica «retry #1..#5» para sempre. Avisamos primeiro; o botão do
+    // aviso força a tentativa na mesma (para quando o bridge está a arrancar).
+    if (!force && relay.state !== 'online') {
+      pendingForced = { addr, label: label || addr };
+      if (ui.noBridge) { ui.noBridge.hidden = false; return; }
+    }
     saveHist(addr);
     close();
     onConnect(addr, label || addr);
   }
+  let pendingForced = null;
 
   // ---------- abrir/fechar ----------
   function showTab(name) {
@@ -249,6 +258,7 @@ export function initMultiplayer({ log, getGame, onConnect, getName }) {
   function openPanel() {
     open = true;
     ui.panel.hidden = false;
+    if (ui.noBridge) ui.noBridge.hidden = true;
     renderStatus();
     relay.configure({ relayUrl: ui.relayInput.value });
     // enquanto o painel está aberto: manter o bridge vivo e detetar o bridge
@@ -266,6 +276,12 @@ export function initMultiplayer({ log, getGame, onConnect, getName }) {
 
   // ---------- ligações ----------
   ui.closeBtn.addEventListener('click', close);
+  if (ui.noBridgeGo) ui.noBridgeGo.addEventListener('click', () => {
+    // «Tentar à mesma»: força a junção que ficou pendurada no aviso.
+    ui.noBridge.hidden = true;
+    const p = pendingForced; pendingForced = null;
+    if (p) connect(p.addr, p.label, true);
+  });
   if (ui.fab) ui.fab.addEventListener('click', openPanel);
   ui.tabs.addEventListener('click', (e) => {
     const t = e.target.closest('.tab');
