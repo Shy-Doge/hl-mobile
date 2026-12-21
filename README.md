@@ -45,8 +45,11 @@ pacotes para a rede.
    usa como master. Cada linha mostra mapa, jogadores e ping (sondados por
    A2S através do bridge). Toca numa linha para entrar.
 4. **LAN**: varre a rede local (portas 27015–27024) e mostra o que responder.
-5. **Manual**: liga a qualquer `ip:porto`. Também podes usar os menus do
-   próprio jogo (Multiplayer → LAN Game) para o que passar pelo bridge.
+5. **Manual**: liga a qualquer `ip:porto`.
+6. **Menus do jogo**: com o bridge ligado, o browser *interno* do jogo
+   (Multiplayer → Servidores Internet / LAN Games) também se enche — a bridge
+   faz-se passar pelo master UDP (`addmaster 127.0.0.1:27010`, e `27011` para
+   GoldSrc) que o motor dentro do WASM não consegue contactar por si.
 
 Para jogar contra amigos **pela internet sem estarem na mesma rede**: um de
 vocês aloja o bridge num servidor com `wss://` (Docker + reverse proxy ou um
@@ -92,6 +95,9 @@ portanto também funciona a partir do Pages.
 - Multijogador:
   - precisa do bridge a correr no mesmo aparelho (ou de um `wss://` próprio); sem ele, o modo solo não muda nada;
   - o bridge só fala IPv4 — servidores apenas-IPv6 da lista são ignorados;
-  - o navegador interno do jogo para servidores de *Internet* precisa de HTTP/TCP dentro do WASM (não passa no bridge); usa o painel deste site — o *LAN Game* nativo funciona;
+  - o browser de servidores *Internet* dentro do jogo usa o master virtual da
+    bridge (funciona com o bridge ligado; ver `docs/bridge.md`); sem bridge
+    fica vazio — usa então o painel deste site, que dispensa bridge para
+    mostrar a lista;
   - os servidores `gs` da lista (Steam) podem recusar clientes sem autenticação Steam;
   - alojar partida dentro do browser (listen server) ainda não é suportado; o anfitrião deve correr um servidor dedicado (Xash3D normal também serve).

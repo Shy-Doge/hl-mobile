@@ -3,7 +3,7 @@ import { REMOTE_GAMES, downloadRemoteZip } from './dl.js';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'hlmobile.settings';
-const APP_VERSION = 9; // bump together with VERSION in sw.js
+const APP_VERSION = 10; // bump together with VERSION in sw.js
 
 const ui = {
   dataStatus: $('dataStatus'),
@@ -334,6 +334,15 @@ ui.playBtn.addEventListener('click', async () => {
     // multijogador: o botão MP só aparece quando o motor está de pé, e uma
     // ligação pedida no launcher é executada assim que o motor arranca.
     ui.mpFab.hidden = false;
+    // O menu "Servidores Internet" do jogo fala A2M por UDP com masters; como o
+    // WASM não tem TCP, a bridge faz-se passar por master (127.0.0.1:27010 =
+    // xash, 27011 = GoldSrc) e responde com a lista pública da FWGS. O comando
+    // é repetido a cada arranque, mas o motor deduplica por endereço.
+    try {
+      xash.Cmd_ExecuteString('addmaster 127.0.0.1:27010');
+      xash.Cmd_ExecuteString('addmaster 127.0.0.1:27011 gs');
+      log('masters virtuais registados — com a bridge ligada, o menu do jogo mostra a mesma lista.');
+    } catch { /* motor a meio do arranque: o menu fica simplesmente vazio */ }
     if (pendingConnect) {
       const addr = pendingConnect;
       pendingConnect = '';
