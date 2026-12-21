@@ -25,6 +25,15 @@ Text WebSocket messages are JSON control messages:
     {"op": "close"}           -> tear this session down (socket + grace entry)
     Anything else             -> {"op": "error", "msg": "..."}
 
+Virtual master server (in-game "Servidores Internet" menu): the Xash engine
+queries UDP masters with an A2M request ("1\xff"+info) and never speaks HTTP
+itself. When a datagram arrives addressed to 127.0.0.1:27010 (xash servers) or
+127.0.0.1:27011 (GoldSrc/Steam servers) starting with "1\xff", the bridge does
+NOT forward it: it answers with the FWGS public list (https://xash.su/server-
+list, cached MASTER_CACHE_SECONDS) encoded in the engine's binary M2A format.
+js/app.js registers both with `addmaster` once the engine is up. The engine
+then A2S-probes the servers through the normal forwarding path above.
+
 Session stickiness (?sid=<id> in the WebSocket URL): every browser page gets a
 private UDP socket (the Holder below) so several players can share one bridge.
 If the page reloads and reconnects with the same sid within GRACE_SECONDS the
@@ -40,23 +49,35 @@ import argparse
 import base64
 import hashlib
 import json
+import re
 import socket
 import struct
 import sys
 import threading
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
-VERSION = '1.0.0'
+VERSION = '1.1.0'
 WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 FRAME_HDR = 8            # version + af + ip(4) + port(2)
 MAX_DGRAM = 4096         # largest payload we accept (engine packets are < 1400)
 RATE_PER_SEC = 3000      # datagrams per session per second (burst = same)
 GRACE_SECONDS = 180.0    # keep the UDP socket alive for a sid this long
 
+# ---- virtual master server (see module docstring) ----
+A2M_REQUEST = b'1\xff'               # engine/common/protocol.h A2M_SCAN_REQUEST
+M2A_SERVERSLIST = b'f\n'             # engine/common/protocol.h M2A_SERVERSLIST
+MASTER_PORTS = (27010, 27011)        # 27010 = xash (proto 49), 27011 = GoldSrc/Steam (48)
+MASTER_URL = 'https://xash.su/server-list/v1/servers/{}'
+MASTER_CACHE_SECONDS = 120.0         # upstream sends max-age=600; refresh sooner
+MASTER_MAX_SERVERS = 220             # keeps the answer inside one datagram
+
 holders_lock = threading.Lock()
 holders = {}             # sid -> Holder
+master_lock = threading.Lock()
+master_cache = {}        # gamedir -> (monotonic time, {'ip': [...], 'gs': [...]})
 
 
 def log(*a):
@@ -150,6 +171,78 @@ class WsConn:
         self.alive = False
 
 
+# ---------------------------------------------------------------- virtual master
+
+
+def parse_master_list(body):
+    """Parse 'ip <a>:<p>' / 'gs <a>:<p>' lines (xash.su format).
+
+    Returns {'ip': [(packed_ip, port)], 'gs': [...]}. Entries we cannot make
+    sense of (IPv6, junk) are skipped: this relay is IPv4-only anyway.
+    """
+    out = {'ip': [], 'gs': []}
+    for line in body.decode('utf-8', 'replace').splitlines():
+        parts = line.split()
+        if len(parts) != 2 or parts[0] not in out:
+            continue
+        host, sep, port = parts[1].rpartition(':')
+        if not sep:
+            host, port = parts[1], '27015'   # no port -> default HL server port
+        try:
+            out[parts[0]].append((socket.inet_aton(host), int(port)))
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+def a2m_gamedir(payload):
+    """Extract \\gamedir\\<dir> from an A2M_SCAN_REQUEST payload."""
+    m = re.search(rb'\\gamedir\\([^\\\s]+)', payload)
+    return m.group(1).decode('ascii', 'replace') if m else 'valve'
+
+
+def fetch_masterlist(gamedir):
+    """Master list for a gamedir, cached in memory.
+
+    Anything unknown or failing falls back to the generic 'valve' list — FWGS
+    only publishes a handful of game folders. A stale cache beats an empty
+    menu when the network is having a bad day.
+    """
+    key = gamedir or 'valve'
+    with master_lock:
+        hit = master_cache.get(key)
+        if hit and time.monotonic() - hit[0] < MASTER_CACHE_SECONDS:
+            return hit[1]
+    try:
+        with urllib.request.urlopen(MASTER_URL.format(quote(key, safe='')), timeout=5) as r:
+            parsed = parse_master_list(r.read(262144))
+        if key != 'valve' and not (parsed['ip'] or parsed['gs']):
+            return fetch_masterlist('valve')
+    except Exception as e:
+        if key != 'valve':
+            return fetch_masterlist('valve')
+        parsed = hit[1] if hit else {'ip': [], 'gs': []}
+        log(f'master: fetch falhou, sirvo {"cache" if hit else "lista vazia"} ({e})')
+    with master_lock:
+        master_cache[key] = (time.monotonic(), parsed)
+    return parsed
+
+
+def build_master_reply(servers, proto_current=True):
+    """Encode servers the way CL_ServerList (engine/client/cl_main.c) reads them:
+
+    0xFFFFFFFF + "f\\n" + [0x7f + key(4) + reserved(1), xash proto only]
+    + (ip[4] + port BE[2])* + terminator 0.0.0.0:0 (the engine reads 4+2 bytes
+      per record and stops when the port is 0, so the terminator is a full one).
+    """
+    reply = b'\xff\xff\xff\xff' + M2A_SERVERSLIST
+    if proto_current:
+        reply += b'\x7f' + struct.pack('<I', 0) + b'\x00'   # key ext: dead, but parsed
+    for packed, port in servers[:MASTER_MAX_SERVERS]:
+        reply += packed + struct.pack('>H', port)
+    return reply + b'\x00' * 6
+
+
 # ---------------------------------------------------------------- holder
 
 class Holder:
@@ -220,6 +313,12 @@ class Holder:
         payload = bytes(frame[FRAME_HDR:])
         if not payload or port == 0 or ip == '0.0.0.0':
             return  # engine's IPv6/multicast placeholder: drop quietly
+        if ip == '127.0.0.1' and port in MASTER_PORTS and payload.startswith(A2M_REQUEST):
+            # In-game server-list query for the virtual master: answer off-thread
+            # (the HTTP fetch must never stall the WebSocket pump).
+            threading.Thread(target=self._answer_master,
+                             args=(port, payload), daemon=True).start()
+            return
         if not self._allow():
             return
         if ip == '255.255.255.255':
@@ -229,6 +328,16 @@ class Holder:
             self.sent += 1
         except OSError as e:
             self.error(f'sendto {ip}:{port}: {e}')
+
+    def _answer_master(self, port, payload):
+        """Reply to an engine A2M query straight from the cached HTTP list."""
+        gs = port == MASTER_PORTS[1]
+        servers = fetch_masterlist(a2m_gamedir(payload))['gs' if gs else 'ip']
+        reply = build_master_reply(servers, proto_current=not gs)
+        frame = struct.pack('>BB4sH', 1, 1, socket.inet_aton('127.0.0.1'), port) + reply
+        self.recv += 1
+        if not self.send_to_ws(frame):
+            self.dropped += 1   # page mid-reload: UDP-like drop, engine will retry
 
     def destroy(self):
         """Stop the reader and close the socket (idempotent)."""

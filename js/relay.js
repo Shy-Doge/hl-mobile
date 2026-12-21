@@ -7,7 +7,7 @@
 //
 // Protocolo do bridge: tools/bridge.py (quadro binário: ver+af+ip+port+dados;
 // texto JSON para controlo ping/info/close).
-import { Net } from '../engine/index.js';
+import { ErrNoLocation, Net } from '../engine/index.js';
 
 const DEFAULT_BRIDGE_PORT = 8090;
 const CONNECT_TIMEOUT_MS = 3000;
@@ -19,6 +19,16 @@ const A2S = 0xffffffff;
 class RelayNet extends Net {
   sendto_batch(fd, bufsPtr, lensPtr, count, flags, sockaddrPtr, socklenPtr) {
     return this.sendtoBatch(fd, bufsPtr, lensPtr, count, flags, sockaddrPtr, socklenPtr);
+  }
+
+  // A Net do engine grava errno 73 quando a fila está vazia, mas o motor só
+  // ignora em silêncio EWOULDBLOCK/EAGAIN (=11 em musl/emscripten — ver
+  // NET_QueuePacket, engine/common/net_ws.c). Sem esta correção a consola
+  // enche-se de "NET_QueuePacket: No such file or directory" todos os ticks.
+  recvfrom(fd, bufPtr, bufLen, flags, sockaddrPtr, socklenPtr) {
+    const ret = super.recvfrom(fd, bufPtr, bufLen, flags, sockaddrPtr, socklenPtr);
+    if (ret === -1) this.em.setValue(ErrNoLocation(this.em), 11, 'i32');
+    return ret;
   }
 }
 

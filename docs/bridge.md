@@ -100,3 +100,34 @@ gs 104.239.127.57:27015   <- servidor GoldSrc/Steam (protocolo 48)
 ```
 
 Comentários com `#` ou `//`; entradas IPv6 são ignoradas pelo bridge.
+
+## Master virtual (lista de servidores dentro do jogo)
+
+O menu *Servidores Internet* do jogo não usa HTTP: envia por UDP um
+`A2M_SCAN_REQUEST` (`1\xff0.0.0.0:0\0` + info) aos masters registados — e o
+WASM não tem TCP, logo o motor nunca falaria com a lista HTTP da FWGS.
+
+A bridge faz-se passar por esse master: `js/app.js` executa ao arrancar
+
+```
+addmaster 127.0.0.1:27010      ; servidores Xash  (protocolo 49)
+addmaster 127.0.0.1:27011 gs   ; servidores GoldSrc/Steam (48)
+```
+
+Quando um datagrama para estas portas começa por `1\xff`, a bridge **não**
+o envia para a rede: responde com a mesma lista FWGS que o painel usa
+(obtida por HTTP, cache de `MASTER_CACHE_SECONDS`; gamedir desconhecido cai
+para `valve`). A resposta segue exatamente o que `CL_ServerList`
+(engine/client/cl_main.c) lê:
+
+```
+FF FF FF FF "f\n"                       ; cabeçalho + M2A_SERVERSLIST
+[0x7F + chave(4) + reservado(1)]        ; só no pedido de protocolo 49
+(ip[4] + porta BE[2])*                  ; um registo por servidor
+0.0.0.0:0                               ; terminador (registo com porta 0)
+```
+
+Depois o motor sonda cada servidor com A2S pelo caminho normal dos quadros
+de datagrama — o mesmo caminho do painel — por isso o ping que aparece no
+menu do jogo é o mesmo do painel. O menu *LAN Games* (`localservers`,
+broadcast 255.255.255.255:27015+) também funciona com a bridge ligada.
